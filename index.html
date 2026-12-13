@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Coche con flechas</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2b2b2b; overflow: hidden; font-family: sans-serif; }
+  canvas { display: block; }
+  #info { position: absolute; top: 10px; left: 10px; color: #fff; background: rgba(0,0,0,.5);
+          padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<canvas id="juego"></canvas>
+<div id="info">
+  ↑ acelerar · ↓ frenar / marcha atrás · ← → girar<br>
+  Velocidad: <span id="vel">0</span> km/h
+</div>
+<script>
+const canvas = document.getElementById('juego');
+const ctx = canvas.getContext('2d');
+const velTexto = document.getElementById('vel');
+
+function ajustarTamano() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', ajustarTamano);
+ajustarTamano();
+
+// Estado del coche
+const coche = {
+  x: window.innerWidth / 2,
+  y: window.innerHeight / 2,
+  angulo: -Math.PI / 2,   // mirando hacia arriba
+  velocidad: 0,           // píxeles por segundo (negativa = marcha atrás)
+  largo: 50,
+  ancho: 26
+};
+
+// Ajustes de la física
+const ACELERACION = 220;       // px/s² al pulsar ↑
+const FRENADA = 400;           // px/s² al pulsar ↓ yendo hacia delante
+const ACEL_ATRAS = 150;        // px/s² marcha atrás
+const VEL_MAX = 450;           // px/s
+const VEL_MAX_ATRAS = 150;     // px/s
+const ROZAMIENTO = 120;        // px/s² cuando no se pulsa nada
+const GIRO_MAX = 2.8;          // radianes/s a buena velocidad
+const VEL_GIRO_COMPLETO = 200; // a partir de esta velocidad gira al máximo
+
+// Teclas pulsadas
+const teclas = {};
+window.addEventListener('keydown', e => {
+  if (e.key.startsWith('Arrow')) { teclas[e.key] = true; e.preventDefault(); }
+});
+window.addEventListener('keyup', e => {
+  if (e.key.startsWith('Arrow')) { teclas[e.key] = false; e.preventDefault(); }
+});
+
+function actualizar(dt) {
+  // Acelerar, frenar y marcha atrás
+  if (teclas.ArrowUp) {
+    coche.velocidad += ACELERACION * dt;
+  } else if (teclas.ArrowDown) {
+    coche.velocidad -= (coche.velocidad > 0 ? FRENADA : ACEL_ATRAS) * dt;
+  } else {
+    // Rozamiento: frena poco a poco hasta parar
+    const r = ROZAMIENTO * dt;
+    if (Math.abs(coche.velocidad) <= r) coche.velocidad = 0;
+    else coche.velocidad -= Math.sign(coche.velocidad) * r;
+  }
+  coche.velocidad = Math.max(-VEL_MAX_ATRAS, Math.min(VEL_MAX, coche.velocidad));
+
+  // Girar: cuanto más despacio, menos gira (parado no gira)
+  const factor = Math.min(Math.abs(coche.velocidad) / VEL_GIRO_COMPLETO, 1);
+  const sentido = coche.velocidad >= 0 ? 1 : -1; // en marcha atrás el giro se invierte
+  if (teclas.ArrowLeft)  coche.angulo -= GIRO_MAX * factor * sentido * dt;
+  if (teclas.ArrowRight) coche.angulo += GIRO_MAX * factor * sentido * dt;
+
+  // Mover
+  coche.x += Math.cos(coche.angulo) * coche.velocidad * dt;
+  coche.y += Math.sin(coche.angulo) * coche.velocidad * dt;
+
+  // Si sale por un borde, aparece por el contrario
+  if (coche.x < 0) coche.x += canvas.width;
+  if (coche.x > canvas.width) coche.x -= canvas.width;
+  if (coche.y < 0) coche.y += canvas.height;
+  if (coche.y > canvas.height) coche.y -= canvas.height;
+
+  velTexto.textContent = Math.round(Math.abs(coche.velocidad) * 0.5);
+}
+
+function dibujarSuelo() {
+  ctx.fillStyle = '#3a7d3a';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < canvas.width; x += 50) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+  }
+  for (let y = 0; y < canvas.height; y += 50) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+  }
+}
+
+function dibujarCoche() {
+  const L = coche.largo, A = coche.ancho;
+  ctx.save();
+  ctx.translate(coche.x, coche.y);
+  ctx.rotate(coche.angulo);
+
+  // Ruedas
+  ctx.fillStyle = '#111';
+  for (const [rx, ry] of [[-L*0.3, -A/2-3], [-L*0.3, A/2-3], [L*0.25, -A/2-3], [L*0.25, A/2-3]]) {
+    ctx.fillRect(rx - 6, ry, 12, 6);
+  }
+  // Carrocería
+  ctx.fillStyle = '#d62828';
+  ctx.beginPath();
+  ctx.roundRect(-L/2, -A/2, L, A, 7);
+  ctx.fill();
+  // Parabrisas
+  ctx.fillStyle = '#9fd3ff';
+  ctx.fillRect(L*0.08, -A/2 + 4, 9, A - 8);
+  // Luneta trasera
+  ctx.fillRect(-L*0.32, -A/2 + 5, 6, A - 10);
+  // Faros
+  ctx.fillStyle = '#ffe066';
+  ctx.fillRect(L/2 - 4, -A/2 + 3, 4, 5);
+  ctx.fillRect(L/2 - 4, A/2 - 8, 4, 5);
+
+  ctx.restore();
+}
+
+let ultimo = performance.now();
+function bucle(ahora) {
+  const dt = Math.min((ahora - ultimo) / 1000, 0.05);
+  ultimo = ahora;
+  actualizar(dt);
+  dibujarSuelo();
+  dibujarCoche();
+  requestAnimationFrame(bucle);
+}
+requestAnimationFrame(bucle);
+</script>
+</body>
+</html>
